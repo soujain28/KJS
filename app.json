@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "kjs",
-    "slug": "snack-96ca759d-fa0e-4ece-8ee9-eafaa1107cac",
+    "slug": "kjs",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -9,7 +9,8 @@
     "ios": {
       "supportsTablet": true
     },
-    "android": { "package": "com.sevatrust.portal",
+    "android": {
+      "package": "com.sevatrust.portal",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -20,6 +21,10 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "description": "KJS"
+    "extra": {
+      "eas": {
+        "projectId": "a56dfb92-3cca-43fa-b590-3984823fffbf"
+      }
+    }
   }
 }
