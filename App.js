@@ -6,6 +6,7 @@ import {
   TextInput,
   TouchableOpacity,
   ActivityIndicator,
+  Alert,
   StyleSheet,
   Platform,
 } from 'react-native';
@@ -33,6 +34,24 @@ const forcedLightTheme = {
   },
 };
 
+// Fallback demo records in case Supabase is offline or still being configured
+const FALLBACK_TRUSTEES = [
+  { id: 'T-01', name: 'Rajesh Kulkarni', email: 'rajesh@trust.org', password: 'password123', active: true },
+  { id: 'T-02', name: 'Sneha Deshmukh', email: 'sneha@trust.org', password: 'password123', active: true },
+];
+
+const FALLBACK_MEMBERS = [
+  { id: 'M-101', name: 'Amitabh Joshi', email: 'amitabh@example.com', phone: '9822011223', pan: 'ABCDE1234F', password: 'member123', status: 'Approved' },
+  { id: 'M-102', name: 'Priya Nair', email: 'priya@example.com', phone: '9822044556', pan: 'FGHIJ5678K', password: 'member123', status: 'Approved' },
+];
+
+const FALLBACK_DONATIONS = [
+  { id: 'DON-5001', memberId: 'M-101', memberName: 'Amitabh Joshi', title: 'General Trust Donation', amount: 15000, mode: 'Online UPI', refNo: 'UPI99887766', status: 'Pending Approval', date: '2026-12-26' },
+  { id: 'DON-5002', memberId: 'M-102', memberName: 'Priya Nair', title: 'Annual Samaj Contribution', amount: 5000, mode: 'Cash / Pledge', refNo: 'DUE-01', status: 'Pending Due', date: '2026-12-27' },
+  { id: 'DON-5003', memberId: 'M-101', memberName: 'Amitabh Joshi', title: 'Jinalay Renovation Fund', amount: 25000, mode: 'NEFT', refNo: 'HDFC0019283', status: 'Approved', date: '2026-11-12' },
+];
+
+// Map DB snake_case <-> App camelCase for donations
 const fromDbDonation = (row) => ({
   id: row.id,
   memberId: row.member_id,
@@ -75,11 +94,25 @@ function MainApp() {
         supabase.from('donations').select('*').order('date', { ascending: false }),
       ]);
 
-      if (tRes.data) setTrusteesState(tRes.data);
-      if (mRes.data) setMembersState(mRes.data);
-      if (dRes.data) setDonationsState(dRes.data.map(fromDbDonation));
+      if (tRes.error || mRes.error || dRes.error) {
+        const errMsg = tRes.error?.message || mRes.error?.message || dRes.error?.message;
+        Alert.alert('Supabase Notice', `Loaded offline demo data. (${errMsg})`);
+        setTrusteesState(FALLBACK_TRUSTEES);
+        setMembersState(FALLBACK_MEMBERS);
+        setDonationsState(FALLBACK_DONATIONS);
+        return;
+      }
+
+      setTrusteesState(tRes.data?.length ? tRes.data : FALLBACK_TRUSTEES);
+      setMembersState(mRes.data?.length ? mRes.data : FALLBACK_MEMBERS);
+      setDonationsState(
+        dRes.data?.length ? dRes.data.map(fromDbDonation) : FALLBACK_DONATIONS
+      );
     } catch (err) {
-      console.error('Supabase fetch error:', err);
+      Alert.alert('Connection Notice', `Using offline demo data. (${err.message})`);
+      setTrusteesState(FALLBACK_TRUSTEES);
+      setMembersState(FALLBACK_MEMBERS);
+      setDonationsState(FALLBACK_DONATIONS);
     } finally {
       setLoadingDb(false);
     }
@@ -100,13 +133,16 @@ function MainApp() {
     };
   }, []);
 
+  // Synced setter for Trustees
   const setTrustees = async (nextList) => {
     setTrusteesState(nextList);
     if (nextList.length > 0) {
-      await supabase.from('trustees').upsert(nextList);
+      const { error } = await supabase.from('trustees').upsert(nextList);
+      if (error) Alert.alert('Sync Error', error.message);
     }
   };
 
+  // Synced setter for Members (handles adds, approvals, and rejections)
   const setMembers = async (nextList) => {
     const prevIds = new Set(members.map((m) => m.id));
     const nextIds = new Set(nextList.map((m) => m.id));
@@ -118,14 +154,19 @@ function MainApp() {
       await supabase.from('members').delete().in('id', deletedIds);
     }
     if (nextList.length > 0) {
-      await supabase.from('members').upsert(nextList);
+      const { error } = await supabase.from('members').upsert(nextList);
+      if (error) Alert.alert('Sync Error', error.message);
     }
   };
 
+  // Synced setter for Donations (handles new donations, due payments, and trustee approvals)
   const setDonations = async (nextList) => {
     setDonationsState(nextList);
     if (nextList.length > 0) {
-      await supabase.from('donations').upsert(nextList.map(toDbDonation));
+      const { error } = await supabase
+        .from('donations')
+        .upsert(nextList.map(toDbDonation));
+      if (error) Alert.alert('Sync Error', error.message);
     }
   };
 
