@@ -5,6 +5,7 @@ export const DEFAULT_APP_CONFIG = {
   orgName: 'Shri Gajanan Charitable Trust',
   orgRegNo: 'E-12345/Pune | 80G: AAATS1234F',
   orgAddress: '104, MG Road, Camp, Pune - 411001',
+  upiId: 'gajanantrust@upi',
   currencySymbol: '₹',
   labels: {
     adminPortalTitle: 'Admin & Security Setup',
