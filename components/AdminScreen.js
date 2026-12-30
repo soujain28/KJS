@@ -71,7 +71,27 @@ export default function AdminScreen({ trustees, setTrustees }) {
             value={config.orgName}
             onChangeText={(v) => setConfig({ ...config, orgName: v })}
           />
+<Text style={styles.lbl}>Trust UPI ID (For Online Payments)</Text>
+<TextInput
+  style={styles.inp}
+  value={config.upiId}
+  autoCapitalize="none"
+  onChangeText={(v) => setConfig({ ...config, upiId: v })}
+/>
 
+<Text style={styles.lbl}>Trust Registration / 80G No</Text>
+<TextInput
+  style={styles.inp}
+  value={config.orgRegNo}
+  onChangeText={(v) => setConfig({ ...config, orgRegNo: v })}
+/>
+
+<Text style={styles.lbl}>Trust Address</Text>
+<TextInput
+  style={styles.inp}
+  value={config.orgAddress}
+  onChangeText={(v) => setConfig({ ...config, orgAddress: v })}
+/>
           <Text style={styles.lbl}>Currency Symbol</Text>
           <TextInput
             style={styles.inp}
