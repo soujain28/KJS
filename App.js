@@ -1,10 +1,11 @@
-import React, { useState, useContext } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import {
   SafeAreaView,
   View,
   Text,
   TextInput,
   TouchableOpacity,
+  ActivityIndicator,
   StyleSheet,
   Platform,
 } from 'react-native';
@@ -13,8 +14,9 @@ import { ConfigProvider, ConfigContext } from './components/ConfigContext';
 import MemberAuthScreen from './components/MemberAuthScreen';
 import MemberScreen from './components/MemberScreen';
 import WebPortalScreen from './components/WebPortalScreen';
+import { supabase } from './supabaseClient';
 
-// Force dark text and visible placeholders on ALL TextInputs (including passwords)
+// Global fix: Force dark text and visible placeholders on ALL TextInputs (including passwords)
 TextInput.defaultProps = TextInput.defaultProps || {};
 TextInput.defaultProps.style = [{ color: '#0f172a' }, TextInput.defaultProps.style];
 TextInput.defaultProps.placeholderTextColor = '#64748b';
@@ -31,32 +33,122 @@ const forcedLightTheme = {
   },
 };
 
-const INITIAL_TRUSTEES = [
-  { id: 'T-01', name: 'Rajesh Kulkarni', email: 'rajesh@trust.org', password: 'password123', active: true },
-  { id: 'T-02', name: 'Sneha Deshmukh', email: 'sneha@trust.org', password: 'password123', active: true },
-];
+// Map DB snake_case <-> App camelCase for donations
+const fromDbDonation = (row) => ({
+  id: row.id,
+  memberId: row.member_id,
+  memberName: row.member_name,
+  title: row.title || '',
+  amount: Number(row.amount),
+  mode: row.mode,
+  refNo: row.ref_no || '',
+  status: row.status,
+  date: row.date,
+});
 
-const INITIAL_MEMBERS = [
-  { id: 'M-101', name: 'Amitabh Joshi', email: 'amitabh@example.com', phone: '9822011223', pan: 'ABCDE1234F', password: 'member123', status: 'Approved' },
-  { id: 'M-102', name: 'Priya Nair', email: 'priya@example.com', phone: '9822044556', pan: 'FGHIJ5678K', password: 'member123', status: 'Approved' },
-];
-
-const INITIAL_DONATIONS = [
-  { id: 'DON-5001', memberId: 'M-101', memberName: 'Amitabh Joshi', amount: 15000, mode: 'Online UPI', refNo: 'UPI99887766', status: 'Pending Approval', date: '2026-12-26' },
-  { id: 'DON-5002', memberId: 'M-102', memberName: 'Priya Nair', amount: 5000, mode: 'Cash / Pledge', refNo: 'DUE-01', status: 'Pending Due', date: '2026-12-27' },
-  { id: 'DON-5003', memberId: 'M-101', memberName: 'Amitabh Joshi', amount: 25000, mode: 'NEFT', refNo: 'HDFC0019283', status: 'Approved', date: '2026-11-12' },
-];
+const toDbDonation = (d) => ({
+  id: d.id,
+  member_id: d.memberId,
+  member_name: d.memberName,
+  title: d.title || '',
+  amount: Number(d.amount),
+  mode: d.mode,
+  ref_no: d.refNo || '',
+  status: d.status,
+  date: d.date,
+});
 
 function MainApp() {
   const { config } = useContext(ConfigContext);
-  const [trustees, setTrustees] = useState(INITIAL_TRUSTEES);
-  const [members, setMembers] = useState(INITIAL_MEMBERS);
-  const [donations, setDonations] = useState(INITIAL_DONATIONS);
+  const [trustees, setTrusteesState] = useState([]);
+  const [members, setMembersState] = useState([]);
+  const [donations, setDonationsState] = useState([]);
+  const [loadingDb, setLoadingDb] = useState(true);
+
   const [memberUser, setMemberUser] = useState(null);
   const [viewMode, setViewMode] = useState(Platform.OS === 'web' ? 'web' : 'mobile');
 
+  // Load initial data from Supabase & subscribe to real-time updates
+  const fetchAllData = async () => {
+    try {
+      const [tRes, mRes, dRes] = await Promise.all([
+        supabase.from('trustees').select('*'),
+        supabase.from('members').select('*'),
+        supabase.from('donations').select('*').order('date', { ascending: false }),
+      ]);
+
+      if (tRes.data) setTrusteesState(tRes.data);
+      if (mRes.data) setMembersState(mRes.data);
+      if (dRes.data) setDonationsState(dRes.data.map(fromDbDonation));
+    } catch (err) {
+      console.error('Supabase fetch error:', err);
+    } finally {
+      setLoadingDb(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAllData();
+
+    // Real-time sync when another device (Member APK or Trustee Web) updates data
+    const channel = supabase
+      .channel('trust-db-changes')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trustees' }, fetchAllData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, fetchAllData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'donations' }, fetchAllData)
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
+
+  // Synced setter for Trustees
+  const setTrustees = async (nextList) => {
+    setTrusteesState(nextList);
+    if (nextList.length > 0) {
+      await supabase.from('trustees').upsert(nextList);
+    }
+  };
+
+  // Synced setter for Members (handles adds, approvals, and rejections)
+  const setMembers = async (nextList) => {
+    const prevIds = new Set(members.map((m) => m.id));
+    const nextIds = new Set(nextList.map((m) => m.id));
+    const deletedIds = [...prevIds].filter((id) => !nextIds.has(id));
+
+    setMembersState(nextList);
+
+    if (deletedIds.length > 0) {
+      await supabase.from('members').delete().in('id', deletedIds);
+    }
+    if (nextList.length > 0) {
+      await supabase.from('members').upsert(nextList);
+    }
+  };
+
+  // Synced setter for Donations (handles new donations, due payments, and trustee approvals)
+  const setDonations = async (nextList) => {
+    setDonationsState(nextList);
+    if (nextList.length > 0) {
+      await supabase.from('donations').upsert(nextList.map(toDbDonation));
+    }
+  };
+
+  if (loadingDb) {
+    return (
+      <SafeAreaView style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator size="large" color="#2563EB" />
+        <Text style={{ marginTop: 10, color: '#334155', fontWeight: '600' }}>
+          Connecting to Trust Database...
+        </Text>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container}>
+      {/* Top Bar */}
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
           <Text style={styles.hTitle}>{config.appName}</Text>
@@ -64,6 +156,9 @@ function MainApp() {
         </View>
 
         <View style={{ flexDirection: 'row', gap: 6 }}>
+          <TouchableOpacity style={styles.refreshBtn} onPress={fetchAllData}>
+            <Text style={styles.modeTxt}>Sync</Text>
+          </TouchableOpacity>
           {viewMode === 'mobile' && memberUser && (
             <TouchableOpacity style={styles.outBtn} onPress={() => setMemberUser(null)}>
               <Text style={styles.outTxt}>Logout</Text>
@@ -80,6 +175,7 @@ function MainApp() {
         </View>
       </View>
 
+      {/* Main Content */}
       {viewMode === 'web' ? (
         <WebPortalScreen
           trustees={trustees}
@@ -128,6 +224,7 @@ const styles = StyleSheet.create({
   },
   hTitle: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
   hSub: { color: '#c7d2fe', fontSize: 12 },
+  refreshBtn: { backgroundColor: '#059669', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
   modeBtn: { backgroundColor: '#4f46e5', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
   modeTxt: { color: '#fff', fontSize: 11, fontWeight: '600' },
   outBtn: { backgroundColor: '#e11d48', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
