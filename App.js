@@ -3,14 +3,33 @@ import {
   SafeAreaView,
   View,
   Text,
+  TextInput,
   TouchableOpacity,
   StyleSheet,
   Platform,
 } from 'react-native';
+import { Provider as PaperProvider, DefaultTheme } from 'react-native-paper';
 import { ConfigProvider, ConfigContext } from './components/ConfigContext';
 import MemberAuthScreen from './components/MemberAuthScreen';
 import MemberScreen from './components/MemberScreen';
 import WebPortalScreen from './components/WebPortalScreen';
+
+// Force dark text and visible placeholders on ALL TextInputs (including passwords)
+TextInput.defaultProps = TextInput.defaultProps || {};
+TextInput.defaultProps.style = [{ color: '#0f172a' }, TextInput.defaultProps.style];
+TextInput.defaultProps.placeholderTextColor = '#64748b';
+
+const forcedLightTheme = {
+  ...DefaultTheme,
+  dark: false,
+  colors: {
+    ...DefaultTheme.colors,
+    text: '#0f172a',
+    placeholder: '#64748b',
+    background: '#ffffff',
+    surface: '#ffffff',
+  },
+};
 
 const INITIAL_TRUSTEES = [
   { id: 'T-01', name: 'Rajesh Kulkarni', email: 'rajesh@trust.org', password: 'password123', active: true },
@@ -21,7 +40,6 @@ const INITIAL_MEMBERS = [
   { id: 'M-101', name: 'Amitabh Joshi', email: 'amitabh@example.com', phone: '9822011223', pan: 'ABCDE1234F', password: 'member123', status: 'Approved' },
   { id: 'M-102', name: 'Priya Nair', email: 'priya@example.com', phone: '9822044556', pan: 'FGHIJ5678K', password: 'member123', status: 'Approved' },
 ];
-
 
 const INITIAL_DONATIONS = [
   { id: 'DON-5001', memberId: 'M-101', memberName: 'Amitabh Joshi', amount: 15000, mode: 'Online UPI', refNo: 'UPI99887766', status: 'Pending Approval', date: '2026-12-26' },
@@ -34,16 +52,11 @@ function MainApp() {
   const [trustees, setTrustees] = useState(INITIAL_TRUSTEES);
   const [members, setMembers] = useState(INITIAL_MEMBERS);
   const [donations, setDonations] = useState(INITIAL_DONATIONS);
-
-  // Logged-in Member state (for Mobile App Home)
   const [memberUser, setMemberUser] = useState(null);
-
-  // Automatically selects Web Portal on web browsers, Mobile Member App on phones
   const [viewMode, setViewMode] = useState(Platform.OS === 'web' ? 'web' : 'mobile');
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Top Bar */}
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
           <Text style={styles.hTitle}>{config.appName}</Text>
@@ -67,7 +80,6 @@ function MainApp() {
         </View>
       </View>
 
-      {/* Main Content */}
       {viewMode === 'web' ? (
         <WebPortalScreen
           trustees={trustees}
@@ -96,9 +108,11 @@ function MainApp() {
 
 export default function App() {
   return (
-    <ConfigProvider>
-      <MainApp />
-    </ConfigProvider>
+    <PaperProvider theme={forcedLightTheme}>
+      <ConfigProvider>
+        <MainApp />
+      </ConfigProvider>
+    </PaperProvider>
   );
 }
 
