@@ -1,4 +1,5 @@
-import React, { createContext, useState } from 'react';
+import React, { createContext, useState, useEffect } from 'react';
+import { supabase } from '../supabaseClient';
 
 export const DEFAULT_APP_CONFIG = {
   appName: 'SevaTrust Mobile',
@@ -30,7 +31,57 @@ export const DEFAULT_APP_CONFIG = {
 export const ConfigContext = createContext();
 
 export function ConfigProvider({ children }) {
-  const [config, setConfig] = useState(DEFAULT_APP_CONFIG);
+  const [config, setConfigState] = useState(DEFAULT_APP_CONFIG);
+
+  const loadConfig = async () => {
+    try {
+      const { data } = await supabase
+        .from('app_config')
+        .select('data')
+        .eq('id', 'main')
+        .single();
+
+      if (data?.data) {
+        setConfigState({
+          ...DEFAULT_APP_CONFIG,
+          ...data.data,
+          labels: { ...DEFAULT_APP_CONFIG.labels, ...(data.data.labels || {}) },
+          security: { ...DEFAULT_APP_CONFIG.security, ...(data.data.security || {}) },
+        });
+      }
+    } catch (err) {
+      console.error('Config load error:', err);
+    }
+  };
+
+  useEffect(() => {
+    loadConfig();
+
+    const channel = supabase
+      .channel('app-config-sync')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'app_config' },
+        loadConfig
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
+
+  const setConfig = async (nextConfig) => {
+    setConfigState(nextConfig);
+    try {
+      await supabase
+        .from('app_config')
+        .upsert({ id: 'main', data: nextConfig });
+    } catch (err) {
+      console.error('Config save error:', err);
+    }
+  };
+
   return (
     <ConfigContext.Provider value={{ config, setConfig }}>
       {children}
