@@ -33,7 +33,6 @@ const forcedLightTheme = {
   },
 };
 
-// Map DB snake_case <-> App camelCase for donations
 const fromDbDonation = (row) => ({
   id: row.id,
   memberId: row.member_id,
@@ -68,7 +67,6 @@ function MainApp() {
   const [memberUser, setMemberUser] = useState(null);
   const [viewMode, setViewMode] = useState(Platform.OS === 'web' ? 'web' : 'mobile');
 
-  // Load initial data from Supabase & subscribe to real-time updates
   const fetchAllData = async () => {
     try {
       const [tRes, mRes, dRes] = await Promise.all([
@@ -90,7 +88,6 @@ function MainApp() {
   useEffect(() => {
     fetchAllData();
 
-    // Real-time sync when another device (Member APK or Trustee Web) updates data
     const channel = supabase
       .channel('trust-db-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'trustees' }, fetchAllData)
@@ -103,7 +100,6 @@ function MainApp() {
     };
   }, []);
 
-  // Synced setter for Trustees
   const setTrustees = async (nextList) => {
     setTrusteesState(nextList);
     if (nextList.length > 0) {
@@ -111,7 +107,6 @@ function MainApp() {
     }
   };
 
-  // Synced setter for Members (handles adds, approvals, and rejections)
   const setMembers = async (nextList) => {
     const prevIds = new Set(members.map((m) => m.id));
     const nextIds = new Set(nextList.map((m) => m.id));
@@ -127,7 +122,6 @@ function MainApp() {
     }
   };
 
-  // Synced setter for Donations (handles new donations, due payments, and trustee approvals)
   const setDonations = async (nextList) => {
     setDonationsState(nextList);
     if (nextList.length > 0) {
@@ -148,17 +142,14 @@ function MainApp() {
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Top Bar */}
+      {/* Clean Top Header */}
       <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.hTitle}>{config.appName}</Text>
-          <Text style={styles.hSub}>{config.orgName}</Text>
+        <View style={{ flex: 1, paddingRight: 8 }}>
+          <Text style={styles.hTitle} numberOfLines={1}>{config.appName}</Text>
+          <Text style={styles.hSub} numberOfLines={1}>{config.orgName}</Text>
         </View>
 
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          <TouchableOpacity style={styles.refreshBtn} onPress={fetchAllData}>
-            <Text style={styles.modeTxt}>Sync</Text>
-          </TouchableOpacity>
+        <View style={styles.headerActions}>
           {viewMode === 'mobile' && memberUser && (
             <TouchableOpacity style={styles.outBtn} onPress={() => setMemberUser(null)}>
               <Text style={styles.outTxt}>Logout</Text>
@@ -169,7 +160,7 @@ function MainApp() {
             onPress={() => setViewMode(viewMode === 'mobile' ? 'web' : 'mobile')}
           >
             <Text style={styles.modeTxt}>
-              {viewMode === 'mobile' ? 'Open Web Portal' : 'Open Mobile App'}
+              {viewMode === 'mobile' ? 'Web Portal' : 'Mobile App'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -184,6 +175,7 @@ function MainApp() {
           setMembers={setMembers}
           donations={donations}
           setDonations={setDonations}
+          onRefresh={fetchAllData}
         />
       ) : !memberUser ? (
         <MemberAuthScreen
@@ -196,6 +188,7 @@ function MainApp() {
           currentUser={memberUser}
           donations={donations}
           setDonations={setDonations}
+          onRefresh={fetchAllData}
         />
       )}
     </SafeAreaView>
@@ -216,17 +209,28 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f1f5f9' },
   header: {
     backgroundColor: '#1e1b4b',
-    padding: 16,
-    paddingTop: 40,
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+    paddingTop: 42,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
   hTitle: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
-  hSub: { color: '#c7d2fe', fontSize: 12 },
-  refreshBtn: { backgroundColor: '#059669', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
-  modeBtn: { backgroundColor: '#4f46e5', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
-  modeTxt: { color: '#fff', fontSize: 11, fontWeight: '600' },
-  outBtn: { backgroundColor: '#e11d48', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
-  outTxt: { color: '#fff', fontSize: 11, fontWeight: '600' },
+  hSub: { color: '#c7d2fe', fontSize: 12, marginTop: 1 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  modeBtn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  modeTxt: { color: '#fff', fontSize: 12, fontWeight: '600' },
+  outBtn: {
+    backgroundColor: '#e11d48',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  outTxt: { color: '#fff', fontSize: 12, fontWeight: '600' },
 });
