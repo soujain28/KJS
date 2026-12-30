@@ -9,35 +9,64 @@ const headers = {
 
 export const supabase = {
   from(table) {
-    return {
-      async select(columns = '*', options = {}) {
-        try {
-          let url = `${SUPABASE_URL}/rest/v1/${table}?select=${encodeURIComponent(columns)}`;
-          if (options.eq) {
-            url += `&${options.eq.col}=eq.${encodeURIComponent(options.eq.val)}`;
-          }
-          if (options.order) {
-            url += `&order=${options.order.col}.${options.order.asc ? 'asc' : 'desc'}`;
-          }
-          const res = await fetch(url, { method: 'GET', headers });
-          const json = await res.json();
-          if (!res.ok) return { data: null, error: json };
-          return { data: options.single ? json[0] || null : json, error: null };
-        } catch (err) {
-          return { data: null, error: { message: err.message } };
-        }
-      },
+    const query = {
+      _cols: '*',
+      _eq: null,
+      _order: null,
+      _single: false,
 
-      order(col, { ascending = true } = {}) {
-        return this.select('*', { order: { col, asc: ascending } });
+      select(cols = '*') {
+        query._cols = cols;
+        return query;
       },
-
       eq(col, val) {
-        return {
-          single: () => this.select('*', { eq: { col, val }, single: true }),
-        };
+        query._eq = { col, val };
+        return query;
       },
-
+      order(col, { ascending = true } = {}) {
+        query._order = { col, asc: ascending };
+        return query;
+      },
+      single() {
+        query._single = true;
+        return query;
+      },
+      then(resolve, reject) {
+        (async () => {
+          try {
+            let url = `${SUPABASE_URL}/rest/v1/${table}?select=${encodeURIComponent(query._cols)}`;
+            if (query._eq) {
+              url += `&${query._eq.col}=eq.${encodeURIComponent(query._eq.val)}`;
+            }
+            if (query._order) {
+              url += `&order=${query._order.col}.${query._order.asc ? 'asc' : 'desc'}`;
+            }
+            const res = await fetch(url, { method: 'GET', headers });
+            const text = await res.text();
+            let json = null;
+            try {
+              json = text ? JSON.parse(text) : null;
+            } catch (e) {
+              return resolve({
+                data: null,
+                error: { message: `Invalid JSON (HTTP ${res.status})` },
+              });
+            }
+            if (!res.ok) {
+              return resolve({
+                data: null,
+                error: { message: json?.message || json?.hint || `HTTP ${res.status}` },
+              });
+            }
+            return resolve({
+              data: query._single ? (Array.isArray(json) ? json[0] || null : json) : json,
+              error: null,
+            });
+          } catch (err) {
+            return resolve({ data: null, error: { message: err.message } });
+          }
+        })().catch(reject);
+      },
       async upsert(rows) {
         try {
           const payload = Array.isArray(rows) ? rows : [rows];
@@ -46,14 +75,16 @@ export const supabase = {
             headers,
             body: JSON.stringify(payload),
           });
-          const json = await res.json();
-          if (!res.ok) return { data: null, error: json };
+          const text = await res.text();
+          const json = text ? JSON.parse(text) : null;
+          if (!res.ok) {
+            return { data: null, error: { message: json?.message || `HTTP ${res.status}` } };
+          }
           return { data: json, error: null };
         } catch (err) {
           return { data: null, error: { message: err.message } };
         }
       },
-
       delete() {
         return {
           async in(col, ids) {
@@ -63,7 +94,7 @@ export const supabase = {
                 `${SUPABASE_URL}/rest/v1/${table}?${col}=in.${encodeURIComponent(list)}`,
                 { method: 'DELETE', headers }
               );
-              return { error: res.ok ? null : await res.json() };
+              return { error: res.ok ? null : { message: `HTTP ${res.status}` } };
             } catch (err) {
               return { error: { message: err.message } };
             }
@@ -71,6 +102,7 @@ export const supabase = {
         };
       },
     };
+    return query;
   },
 
   channel() {
